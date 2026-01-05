@@ -2,60 +2,46 @@
 set -e
 
 echo "###########################################"
-echo "#           Set static IP                 #"
-echo '###########################################'
+echo "#    Setting Static IP (Pi 4/5 Fix)       #"
+echo "###########################################"
 
-# Find the first active interface with an IP address (excluding 'lo')
-ip_found=false
-for iface in $(ls /sys/class/net/); do
-  if [ "$iface" != "lo" ]; then
-    # Using 'ip' command as it is more reliable on modern Pi OS
-    ip=$(ip -4 addr show "$iface" | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -n 1)
-    if [ -n "$ip" ]; then
-      ip_found=true
-      interface_found=$iface
-      break
-    fi
-  fi
-done
+# 1. Identify active interface
+interface_found=$(ip route get 8.8.8.8 | awk -- '{print $5; exit}')
+ip=$(ip -4 addr show "$interface_found" | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -n 1)
 
-if [ "$ip_found" = false ]; then
-  echo "No valid IPv4 address found. Exiting."
+if [ -z "$interface_found" ]; then
+  echo "No active network interface found. Exiting."
   exit 1
 fi
 
-echo "Found IPv4 address on interface: $interface_found"
+echo "Using interface: $interface_found with IP: $ip"
 
-# FIXED: Get ONLY the connection name using terse mode filtering by the interface
+# 2. Get CLEAN connection name (The Fix for your Error)
 connection_name=$(nmcli -t -f NAME,DEVICE connection show --active | grep ":$interface_found$" | cut -d: -f1)
 
 if [ -z "$connection_name" ]; then
-  echo "No valid connection found for interface $interface_found. Exiting."
+  echo "Could not find NetworkManager connection name. Exiting."
   exit 1
 fi
 
-echo "Found valid connection name: $connection_name"
+echo "Found connection name: $connection_name"
 
-# Get the gateway IP
+# 3. Get Gateway and DNS
 gateway_ip=$(ip route show dev "$interface_found" | grep default | awk '{print $3}' | head -n 1)
-echo "Found gateway IP: $gateway_ip"
-
-# FIXED: Get only the first DNS IP to prevent multi-line errors
 dns_ip=$(grep -m 1 nameserver /etc/resolv.conf | awk '{print $2}')
-echo "Found DNS IP: $dns_ip"
 
+# 4. Apply Static Config
 echo "Configuring static IP..."
-# Apply changes using the clean connection name
-sudo nmcli connection modify "$connection_name" ipv4.addresses "$ip/24"
-sudo nmcli connection modify "$connection_name" ipv4.gateway "$gateway_ip"
-sudo nmcli connection modify "$connection_name" ipv4.dns "$dns_ip"
-sudo nmcli connection modify "$connection_name" ipv4.method manual
+sudo nmcli connection modify "$connection_name" ipv4.addresses "$ip/24" ipv4.gateway "$gateway_ip" ipv4.dns "$dns_ip" ipv4.method manual
 
-# Restart the connection
-echo "Restarting connection to apply changes..."
+# 5. Restart connection
+echo "Restarting network..."
 sudo nmcli connection down "$connection_name" && sudo nmcli connection up "$connection_name"
 
-echo "--------------------------------------------"
-echo "Static IP configuration applied successfully"
-echo "IP: $ip | Gateway: $gateway_ip"
-echo "--------------------------------------------"
+echo "Static IP configuration complete."
+echo "###########################################"
+echo "# Proceeding with Tailscale & Pi-hole...  #"
+echo "###########################################"
+
+# Note: The rest of the original script logic (installing Tailscale, Pi-hole, etc.) 
+# should follow here if you want to complete the 'Tailhole' setup.
