@@ -2,7 +2,7 @@
 set -e
 
 echo "###########################################"
-echo "#         Set static IP                   #"
+echo "#           Set static IP                 #"
 echo "###########################################"
 
 # Find the first active interface with an IP address (excluding 'lo')
@@ -10,7 +10,8 @@ ip_found=false
 for iface in $(ls /sys/class/net/); do
   # Skip loopback interface
   if [ "$iface" != "lo" ]; then
-    ip=$(ifconfig $iface | grep 'inet ' | awk '{print $2}')
+    # Use 'ip' command as 'ifconfig' is deprecated on newer systems
+    ip=$(ip -4 addr show $iface | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -n 1)
     if [ -n "$ip" ]; then
       ip_found=true
       interface_found=$iface
@@ -27,10 +28,8 @@ fi
 
 echo "Found IPv4 address on interface: $interface_found"
 
-# Get the connection name associated with the found interface
-connection_name=$(nmcli connection show | grep -i "$interface_found" | while read -r line; do
-  echo "$line" | sed 's/^\([[:space:]]*\)\([A-Za-z0-9[:space:]]*\)[[:space:]]\{2,\}.*/\2/'
-done)
+# FIXED: Get the connection name safely using terse mode
+connection_name=$(nmcli -t -f NAME,DEVICE connection show --active | grep ":$interface_found$" | cut -d: -f1)
 
 # If connection name is not found, exit the script
 if [ -z "$connection_name" ]; then
@@ -41,7 +40,7 @@ fi
 echo "Found valid connection name: $connection_name"
 
 # Get the gateway IP for the found interface
-gateway_ip=$(route -n | grep 'UG[ \t]' | grep -i "$interface_found" | awk '{print $2}' | tr -d '\n' | sed 's/[[:space:]]//g')
+gateway_ip=$(ip route show dev "$interface_found" | grep default | awk '{print $3}' | head -n 1)
 
 if [ -z "$gateway_ip" ]; then
   echo "Gateway address for $interface_found not found. Exiting."
@@ -50,8 +49,8 @@ fi
 
 echo "Found gateway IP: $gateway_ip"
 
-# Get the DNS IP for the found interface
-dns_ip=$(cat /etc/resolv.conf | grep nameserver | awk '{print $2}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$')
+# FIXED: Get only the first DNS IP to avoid passing a multi-line string to nmcli
+dns_ip=$(grep -m 1 nameserver /etc/resolv.conf | awk '{print $2}')
 
 if [ -z "$dns_ip" ]; then
   echo "No valid DNS address found. Exiting."
@@ -62,38 +61,17 @@ echo "Found DNS IP: $dns_ip"
 
 # Step 5: Set the static IP, gateway, and DNS using nmcli
 echo "Configuring static IP..."
-sudo nmcli connection modify "$connection_name" ipv4.addresses "$ip"
-if [ $? -ne 0 ]; then
-  echo "Failed to set static IP. Exiting."
-  exit 1
-fi
-
+# Append /24 if it's missing from the IP variable, though nmcli often handles it
+sudo nmcli connection modify "$connection_name" ipv4.addresses "$ip/24"
 sudo nmcli connection modify "$connection_name" ipv4.gateway "$gateway_ip"
-if [ $? -ne 0 ]; then
-  echo "Failed to set gateway IP. Exiting."
-  exit 1
-fi
-
 sudo nmcli connection modify "$connection_name" ipv4.dns "$dns_ip"
-if [ $? -ne 0 ]; then
-  echo "Failed to set DNS IP. Exiting."
-  exit 1
-fi
-
 sudo nmcli connection modify "$connection_name" ipv4.method manual
-if [ $? -ne 0 ]; then
-  echo "Failed to set IPv4 method to manual. Exiting."
-  exit 1
-fi
 
 # Restart the connection to apply changes
+echo "Restarting connection..."
 sudo nmcli connection down "$connection_name" && sudo nmcli connection up "$connection_name"
-if [ $? -ne 0 ]; then
-  echo "Failed to restart the connection. Exiting."
-  exit 1
-fi
 
-#Print the configuration used
+# Print the configuration used
 echo ""
 echo "Static IP configuration applied successfully:"
 echo "--------------------------------------------"
@@ -101,8 +79,3 @@ echo "Static IP: $ip"
 echo "Gateway IP: $gateway_ip"
 echo "DNS IP: $dns_ip"
 echo "--------------------------------------------"
-
-echo "Static IP configuration completed successfully."
-
-echo "###########################################"
-echo "-------------------------------------------"
