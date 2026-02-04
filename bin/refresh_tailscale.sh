@@ -17,8 +17,12 @@ else
 fi
 
 echo "Using network range: $NETWORK_RANGE"
+
+# Ensure Go is in PATH
+export PATH=$PATH:/usr/local/go/bin
+
 # Generate a new Tailscale auth key
-TS_AUTHKEY=$(go run tailscale.com/cmd/get-authkey@latest -reusable -ephemeral -preauth -tags tag:exitnode)
+TS_AUTHKEY=$(go run tailscale.com/cmd/get-authkey@latest -reusable -preauth -tags tag:exitnode)
 
 # Stop and remove the existing container if it exists
 if docker ps -a --format '{{.Names}}' | grep 'tailscale'; then
@@ -40,7 +44,7 @@ docker run -d \
     --env TS_EXTRA_ARGS="--advertise-exit-node"  \
     --env TS_ROUTES="$NETWORK_RANGE" \
     --restart unless-stopped \
-    tailscale/tailscale:v1.74.1
+    tailscale/tailscale:stable
 
 echo "Tailscale container refreshed successfully."
 echo "/var/opt/refresh_tailscale.sh \"$NETWORK_RANGE\"" | at now + 90 days

@@ -5,18 +5,30 @@ echo "###########################################"
 echo "#             Installing Go               #"
 echo "###########################################"
 
-# Get ARCH directly from the script output
-ARCH=$(curl -sL https://raw.githubusercontent.com/rsgarciae/raspi-tailhole/main/bin/get_arch.sh | bash)
+# Get the directory where this script is located
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+ARCH=$(bash "$SCRIPT_DIR/get_arch.sh")
 
 echo "Detected architecture: $ARCH"
 
+# Check if Go is already installed (check both in PATH and standard location)
+if command -v go &> /dev/null || [ -x "/usr/local/go/bin/go" ]; then
+    echo "Go is already installed. Version:"
+    if command -v go &> /dev/null; then
+        go version
+    else
+        /usr/local/go/bin/go version
+    fi
+    exit 0
+fi
+
 #setting up go
 echo "Setting up go..."
-if [[ "$ARCH" == "x86_64" ]]; then
+if [[ "$ARCH" == "amd64" ]]; then
     GO_TARBALL="go1.23.0.linux-amd64.tar.gz"
-elif [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" ]]; then
+elif [[ "$ARCH" == "arm64" ]]; then
     GO_TARBALL="go1.23.0.linux-arm64.tar.gz"
-elif [[ "$ARCH" == "armv6l" || "$ARCH" == "armv7l" ]]; then
+elif [[ "$ARCH" == "armhf" ]]; then
     GO_TARBALL="go1.23.0.linux-armv6l.tar.gz"
 else
     echo "Unsupported architecture: $ARCH"
